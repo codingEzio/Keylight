@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
-"""Exercise catalog transport, offline capture and settings through separate CLI runs."""
-import http.server
+"""Exercise local discovery, request capture and settings through separate CLI runs."""
 import json
 import os
 from pathlib import Path
 import subprocess
 import tempfile
-import threading
 
-exe = Path(__file__).resolve().parents[1] / "dist/Keylight.app/Contents/MacOS/Keylight"
+exe = Path(os.environ.get("KEYLIGHT_TEST_EXECUTABLE", Path(__file__).resolve().parents[1] / "dist/Keylight.app/Contents/MacOS/Keylight"))
 with tempfile.TemporaryDirectory(prefix="keylight-request-cli-") as temporary:
     root = Path(temporary)
     workspace = root / "Projects"
@@ -21,48 +19,23 @@ with tempfile.TemporaryDirectory(prefix="keylight-request-cli-") as temporary:
         assert result.returncode == expected, (args, result.stdout, result.stderr)
         return result.stdout
 
-    class Handler(http.server.BaseHTTPRequestHandler):
-        def do_GET(self):
-            assert self.path == "/api/projects?group=all"
-            payload = {"schema": "godspeed.project-groups/v1", "total": 2, "items": [
-                {"id": "fixture", "name": "Fixture", "summary": "Local project", "category": "joboss",
-                 "repositories": [], "project_checkouts": [{"state": "observed", "path": str(checkout)}]},
-                {"id": "missing", "name": "Missing", "summary": "No checkout", "category": "private",
-                 "repositories": [], "project_checkouts": []},
-            ]}
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(json.dumps(payload).encode())
-
-        def log_message(self, *args):
-            pass
-
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        for field, value in [("root", str(workspace)), ("queue", str(root / "Queue")),
-                             ("source", f"http://127.0.0.1:{server.server_port}/api/projects?group=all"),
-                             ("pins", "missing,fixture"), ("permissions", "Development")]:
-            run("config", "requests", field, value)
-        assert "2 projects cached" in run("projects", "refresh")
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=2)
-    assert run("projects", "list").splitlines()[0].startswith("missing\t")
-    assert str(checkout) in run("projects", "list", "fixture")
-    cached = Path(env["KEYLIGHT_CONFIG"] + ".projects.json").read_bytes()
-    run("projects", "refresh", expected=1)
-    assert Path(env["KEYLIGHT_CONFIG"] + ".projects.json").read_bytes() == cached
+    run("config", "requests", "directories", str(checkout))
+    run("config", "requests", "queue", str(root / "Queue"))
+    assert "1 local projects found" in run("projects", "refresh")
+    project_id, name, category, path = run("projects", "list", "fixture").strip().split("\t")
+    assert name == "X-Fixture" and category == "local"
+    assert Path(path).resolve() == checkout.resolve()
+    other = workspace / "Other"
+    other.mkdir()
+    run("config", "requests", "directories", str(checkout), str(other))
+    assert len(run("projects", "list").splitlines()) == 2
     text = "  修正搜尋 🧩\n保留換行。\n"
-    receipt = json.loads(run("request", "add", "--project", "fixture", text))
+    receipt = json.loads(run("request", "add", "--project", project_id, text))
     saved = Path(receipt["file"]).read_text()
-    assert saved.endswith(text) and 'project_id: "fixture"' in saved
+    assert saved.endswith(text) and f'project_id: "{project_id}"' in saved
     assert 'model: "gpt-6.1-terra"' in saved and 'reasoning_effort: "high"' in saved
     assert 'permission_profile: "Development"' in saved
-    entries = json.loads(run("request", "list", "fixture"))
+    entries = json.loads(run("request", "list", project_id))
     assert len(entries) == 1 and entries[0]["file"] == receipt["file"]
     assert Path(receipt["file"]).name.startswith("request-")
     appended = json.loads(run("request", "append", receipt["file"], "Append this detail"))
@@ -77,7 +50,7 @@ with tempfile.TemporaryDirectory(prefix="keylight-request-cli-") as temporary:
     run("config", "requests", "effort", "invalid", expected=1)
     run("config", "requests", "wrong-field", "invalid", expected=1)
     assert run("config", "show") == before
-    run("config", "requests", "scope", "oss")
+    run("config", "requests", "directories")
     assert run("projects", "list") == ""
-    run("request", "add", "--project", "fixture", "outside scope", expected=1)
-    print("PASS: CLI catalog transport, offline cache/capture, receipts, project scope and invalid settings")
+    run("request", "add", "--project", project_id, "outside scope", expected=1)
+    print("PASS: CLI local directory discovery and capture, receipts, project scope and invalid settings")

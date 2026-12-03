@@ -14,30 +14,30 @@ import Darwin
         let root = temporary.appendingPathComponent("Projects")
         let project = root.appendingPathComponent("X-Example")
         try fm.createDirectory(at: project, withIntermediateDirectories: true)
-        let retired = root.appendingPathComponent("_abandoned/X-Old")
-        try fm.createDirectory(at: retired, withIntermediateDirectories: true)
-        var settings = RequestSettings(); settings.projectRoot = root.path; settings.catalogURL = "http://localhost:1/api/projects?group=all"; settings.queueFolder = temporary.appendingPathComponent("Queue").path
-        var legacySettings = try JSONSerialization.jsonObject(with: JSONEncoder().encode(settings)) as! [String: Any]
-        legacySettings.removeValue(forKey: "permissionsProfile")
-        require(try JSONDecoder().decode(RequestSettings.self, from: JSONSerialization.data(withJSONObject: legacySettings)).permissionsProfile == "Development", "old settings lost permission default")
-        let input: [String: Any] = ["schema": "godspeed.project-groups/v1", "total": 3, "items": [
-            ["id": "example", "name": "Example", "summary": "fixture", "category": "oss", "project_checkouts": [], "repositories": [["role": "canonical", "checkouts": [["state": "observed", "path": project.path]]]]],
-            ["id": "old", "name": "Old", "category": "private", "project_checkouts": [], "repositories": [["role": "historical", "checkouts": [["state": "observed", "path": project.path], ["state": "observed", "path": retired.path]]]]],
-            ["id": "excluded", "name": "Excluded", "category": "privateoss", "project_checkouts": [], "repositories": []]
-        ]]
-        let snapshot = try ProjectCatalog.decode(JSONSerialization.data(withJSONObject: input), source: settings.catalogURL)
-        try ProjectCatalog.save(snapshot)
-        let cache = try ProjectCatalog.load(source: settings.catalogURL)
-        require(cache?.projects.count == 3, "cache readback")
-        require(try ProjectCatalog.load(source: "http://different.invalid") == nil, "source isolation")
-        let choices = ProjectCatalog.localProjects(cache, settings: settings)
-        require(choices.count == 2 && choices[0].project.id == "example" && choices[0].path == project.path, "scope and checkout")
-        require(choices[1].path == nil, "historical checkout must stay unavailable")
-        settings.pinnedProjects = ["old"]
-        require(ProjectCatalog.localProjects(cache, settings: settings).first?.project.id == "old", "pin ordering")
-        settings.categories = ["privateoss"]
-        require(ProjectCatalog.localProjects(cache, settings: settings).map(\.project.id) == ["excluded"], "scope change")
-        settings.categories = ["oss", "private"]
+        let other = root.appendingPathComponent("Other")
+        try fm.createDirectory(at: other, withIntermediateDirectories: false)
+        let alias = root.appendingPathComponent("Alias")
+        try fm.createSymbolicLink(at: alias, withDestinationURL: project)
+        var settings = RequestSettings()
+        settings.projectDirectories = [project.path, other.path, alias.path, root.appendingPathComponent("Missing").path]
+        settings.queueFolder = temporary.appendingPathComponent("Queue").path
+        let configured = try JSONEncoder().encode(settings)
+        let restoredSettings = try JSONDecoder().decode(RequestSettings.self, from: configured)
+        require(restoredSettings.projectDirectories == settings.projectDirectories, "explicit directories were not preserved")
+        var old = try JSONSerialization.jsonObject(with: configured) as! [String: Any]
+        old.removeValue(forKey: "projectDirectories")
+        old.removeValue(forKey: "permissionsProfile")
+        old["projectRoot"] = root.path
+        old["catalogURL"] = "https://example.invalid"
+        let migrated = try JSONDecoder().decode(RequestSettings.self, from: JSONSerialization.data(withJSONObject: old))
+        require(RequestSettings().projectDirectories.isEmpty && migrated.projectDirectories.isEmpty, "new and migrated settings must require explicit directories")
+        require(migrated.queueFolder == settings.queueFolder && migrated.permissionsProfile == "Development", "old settings lost queue or default")
+        let choices = ProjectCatalog.matching("Example", in: ProjectCatalog.scan(settings))
+        require(choices.count == 1 && choices[0].path == project.path, "scope and canonical directory")
+        let all = ProjectCatalog.scan(settings)
+        require(all.count == 2, "alias or missing folder was listed")
+        settings.pinnedProjects = [choices[0].project.id]
+        require(ProjectCatalog.scan(settings).first?.id == choices[0].id, "pin ordering")
         let text = "  修正搜尋 🧩\n\n保留空白與標點。\n"
         let request = try DevelopmentRequest(text: text, project: choices[0], settings: settings)
         require(request.permissionsProfile == "Development", "permission preset missing")
@@ -70,6 +70,6 @@ import Darwin
         let blocked = temporary.appendingPathComponent("blocked")
         try Data("file".utf8).write(to: blocked)
         do { _ = try RequestQueue.save(request, folder: blocked.path); fatalError("invalid destination accepted") } catch {}
-        print("PASS: catalog scope/cache, pins, exact body, private persistence, restart/concurrent retry, interruption and collision")
+        print("PASS: local directory scope, pins, exact body, private persistence, restart/concurrent retry, interruption and collision")
     }
 }

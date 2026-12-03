@@ -4,10 +4,8 @@ import Combine
 
 @MainActor final class RequestModel: ObservableObject {
     @Published private(set) var settings = RequestSettings()
-    @Published private(set) var snapshot: ProjectSnapshot?
-    @Published private(set) var loading = false
+    @Published private(set) var projects: [LocalProject] = []
     @Published private(set) var saving = false
-    @Published var catalogError: String?
     @Published var error: String?
     @Published var text = ""
     @Published var selectedProject: LocalProject?
@@ -34,8 +32,6 @@ import Combine
         do {
             settings = try ConfigStore.read().requests
         } catch { self.error = NSLocalizedString(error.localizedDescription, comment: "") }
-        do { snapshot = try ProjectCatalog.load(source: settings.catalogURL) }
-        catch { catalogError = NSLocalizedString(error.localizedDescription, comment: "") }
         do {
             if FileManager.default.fileExists(atPath: draftURL.path) {
                 let data = try Data(contentsOf: draftURL)
@@ -49,24 +45,19 @@ import Combine
     }
     func apply(_ value: RequestSettings) {
         guard settings != value else { return }
-        let changedSource = settings.catalogURL != value.catalogURL
         if settings.queueFolder != value.queueFolder { poolEntries = []; poolError = nil }
         settings = value
-        if changedSource {
-            snapshot = nil
-            do { snapshot = try ProjectCatalog.load(source: value.catalogURL) } catch { catalogError = NSLocalizedString(error.localizedDescription, comment: "") }
-        }
+        refresh()
     }
     func saveSettings(_ value: RequestSettings) -> Bool {
         do { try value.validate(); try ConfigStore.update { $0.requests = value }; apply(value); error = nil; return true }
         catch { self.error = NSLocalizedString(error.localizedDescription, comment: ""); return false }
     }
-    var projects: [LocalProject] { ProjectCatalog.localProjects(snapshot, settings: settings) }
     var queuedRequests: [QueuedRequest] {
         guard let project = selectedProject else { return [] }
-        return poolEntries.filter { $0.projectID == project.project.id && $0.projectPath == project.path }
+        return poolEntries.filter { project.path != nil && $0.projectPath == project.path }
     }
-    func queuedCount(_ project: LocalProject) -> Int { poolEntries.filter { $0.projectID == project.project.id && $0.projectPath == project.path }.count }
+    func queuedCount(_ project: LocalProject) -> Int { poolEntries.filter { project.path != nil && $0.projectPath == project.path }.count }
     func refreshPool() async {
         guard !poolLoading else { return }
         guard !settings.queueFolder.isEmpty else { poolEntries = []; poolError = NSLocalizedString("Choose a request folder in Settings.", comment: ""); return }
@@ -81,8 +72,11 @@ import Combine
     }
     func chooseProject(_ project: LocalProject, command: String) {
         guard !saving, project.path != nil else { return }
-        if selectedProject?.id != project.id { selectedEntry = nil; selectedRequest = nil; pendingReceipt = nil; pending = nil }
-        selectedProject = project; choosingProject = false
+        if selectedProject?.path != project.path {
+            selectedEntry = nil; selectedRequest = nil; pendingReceipt = nil; pending = nil
+            selectedProject = project
+        }
+        choosingProject = false
         browsingRequests = command == "add" && selectedEntry == nil && text.isEmpty
         error = nil; persistDraft()
     }
@@ -92,7 +86,7 @@ import Combine
         let folder = settings.queueFolder
         do {
             let request = try await Task.detached(priority: .userInitiated) { try RequestPool.load(entry, folder: folder) }.value
-            guard settings.queueFolder == folder, selectedProject?.project.id == request.projectID, selectedProject?.path == request.projectPath else { throw ConfigError.io("Project checkout is unavailable or outside the selected scope.") }
+            guard settings.queueFolder == folder, request.projectPath != nil, selectedProject?.path == request.projectPath else { throw ConfigError.io("Project checkout is unavailable or outside the selected scope.") }
             if pending?.id == request.id, pending?.text == text { text = "" }
             selectedEntry = entry; selectedRequest = request; pending = nil; pendingReceipt = nil
             receipt = nil; chatURL = nil; browsingRequests = false; error = nil; persistDraft()
@@ -113,20 +107,11 @@ import Combine
         selectedEntry = nil; selectedRequest = nil; pendingReceipt = nil; pending = nil; receipt = nil; chatURL = nil
         browsingRequests = false; choosingProject = selectedProject == nil; error = nil; persistDraft()
     }
-    func refresh() async {
-        guard !loading, !settings.catalogURL.isEmpty else { return }
-        loading = true; defer { loading = false }
-        let source = settings.catalogURL
-        do {
-            let fetched = try await ProjectCatalog.fetch(source: source)
-            try await Task.detached(priority: .utility) { try ProjectCatalog.save(fetched) }.value
-            guard settings.catalogURL == source else { return }
-            snapshot = fetched; catalogError = nil
-        } catch { if settings.catalogURL == source { catalogError = NSLocalizedString(error.localizedDescription, comment: "") } }
-    }
+    func refresh() { projects = ProjectCatalog.scan(settings) }
     func activate(_ command: String) {
+        refresh()
         receipt = nil; error = nil; chatURL = nil; delivery = "Saved locally"
-        choosingProject = selectedProject == nil || text.isEmpty
+        choosingProject = selectedProject?.path == nil || text.isEmpty || !projects.contains { $0.path == selectedProject?.path }
         browsingRequests = false
         if let pendingReceipt {
             do {
@@ -181,10 +166,10 @@ import Combine
                 activate(command); return
             }
             guard let project = selectedProject,
-                  projects.contains(where: { $0.id == project.id && $0.path == project.path && $0.path != nil }) else { throw ConfigError.io(NSLocalizedString("Project checkout is unavailable or outside the selected scope.", comment: "")) }
+                  project.path != nil, ProjectCatalog.scan(settings).contains(where: { $0.path == project.path }) else { throw ConfigError.io(NSLocalizedString("Project checkout is unavailable or outside the selected scope.", comment: "")) }
             let request: DevelopmentRequest
             if let selectedRequest, selectedEntry != nil {
-                guard selectedRequest.projectID == project.project.id, selectedRequest.projectPath == project.path else { throw ConfigError.io("Project checkout is unavailable or outside the selected scope.") }
+                guard selectedRequest.projectPath == project.path else { throw ConfigError.io("Project checkout is unavailable or outside the selected scope.") }
                 request = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && consume ? selectedRequest : try selectedRequest.appending(text)
             } else if let pending, pending.text == text, pending.projectID == selectedProject?.project.id, pending.projectPath == selectedProject?.path, pending.model == settings.model, pending.reasoningEffort == settings.reasoningEffort, (pending.permissionsProfile ?? "Development") == settings.permissionsProfile { request = pending }
             else { request = try DevelopmentRequest(text: text, project: selectedProject, settings: settings); pending = request; pendingReceipt = nil }
@@ -226,16 +211,6 @@ import Combine
     }
 }
 
-func projectCategoryName(_ value: String) -> String {
-    switch value {
-    case "joboss": return "JobOSS"
-    case "oss": return "OSS"
-    case "private": return NSLocalizedString("Private", comment: "")
-    case "privateoss": return NSLocalizedString("Private OSS", comment: "")
-    case "abandoned": return NSLocalizedString("Abandoned", comment: "")
-    default: return NSLocalizedString("Unclassified", comment: "")
-    }
-}
 func requestEffortName(_ value: String) -> String {
     NSLocalizedString(value.prefix(1).uppercased() + value.dropFirst(), comment: "")
 }
@@ -251,7 +226,7 @@ struct RequestComposerView: View {
     @State private var index = 0
     private enum Field: Hashable { case project, request }
     @FocusState private var focus: Field?
-    var results: [LocalProject] { ProjectCatalog.localProjects(model.snapshot, settings: model.settings, query: filter) }
+    var results: [LocalProject] { ProjectCatalog.matching(filter, in: model.projects) }
     private var requestResults: [QueuedRequest] { model.queuedRequests.filter { filter.isEmpty || $0.title.localizedStandardContains(filter) || URL(fileURLWithPath: $0.file).lastPathComponent.localizedStandardContains(filter) } }
     private var picking: Bool { model.choosingProject || model.browsingRequests }
     private var chipFill: Color { appearance.xp ? appearance.headerForeground.opacity(0.14) : appearance.selection }
@@ -297,7 +272,7 @@ struct RequestComposerView: View {
                     .accessibilityIdentifier("requests.projectSearch")
                     .onChange(of: filter) { _, _ in index = selectable.first ?? 0 }
             } else { Spacer(minLength: 0) }
-            if model.loading || model.saving || model.poolLoading { ProgressView().controlSize(.small) }
+            if model.saving || model.poolLoading { ProgressView().controlSize(.small) }
         }.disabled(model.saving)
     }
     private var projectResults: some View {
@@ -305,7 +280,7 @@ struct RequestComposerView: View {
             ScrollView {
                 LazyVStack(spacing: 2) {
                     if results.isEmpty {
-                        Text(LocalizedStringKey(model.settings.catalogURL.isEmpty || model.settings.projectRoot.isEmpty ? "Set a project source and root in Settings." : model.loading ? "Loading projects…" : "No projects in this scope")).foregroundStyle(.secondary).padding()
+                        Text(LocalizedStringKey(model.settings.projectDirectories.isEmpty ? "Add a project directory in Settings." : model.projects.isEmpty ? "No available project directories" : "No matching projects")).foregroundStyle(.secondary).padding()
                     }
                     ForEach(Array(results.enumerated()), id: \.element.id) { i, project in
                         Button { pick(project) } label: {
@@ -314,15 +289,14 @@ struct RequestComposerView: View {
                                 Image(systemName: model.settings.pinnedProjects.contains(project.project.id) ? "pin.fill" : "folder").font(.system(size: 22)).frame(width: 29)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(project.project.name).font(appearance.rowFont).lineLimit(1)
-                                    Text(project.path.map { URL(fileURLWithPath: $0).lastPathComponent } ?? NSLocalizedString("No checkout in project root", comment: "")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    Text(project.path.map { URL(fileURLWithPath: $0).lastPathComponent } ?? NSLocalizedString("Project directory unavailable", comment: "")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                 }
                                 Spacer(minLength: 8)
                                 if command == "add", model.queuedCount(project) > 0 { Text(model.queuedCount(project), format: .number).font(.caption.monospacedDigit()).foregroundStyle(appearance.accent) }
-                                Text(projectCategoryName(project.project.category)).font(.caption2).foregroundStyle(.secondary)
                                 if i == index && project.path != nil { Text("↵").foregroundStyle(appearance.nothing ? appearance.accent : appearance.rowForeground) }
                             }.foregroundStyle(appearance.rowForeground).padding(.horizontal, 12).frame(height: 45).frame(maxWidth: .infinity, alignment: .leading)
                                 .background(i == index ? appearance.selection : .clear, in: RoundedRectangle(cornerRadius: appearance.rowCornerRadius))
-                        }.buttonStyle(.plain).disabled(project.path == nil).id(project.id).help(project.path ?? NSLocalizedString("No checkout in project root", comment: ""))
+                        }.buttonStyle(.plain).disabled(project.path == nil).id(project.id).help(project.path ?? NSLocalizedString("Project directory unavailable", comment: ""))
                     }
                 }.padding(8)
             }.frame(maxHeight: .infinity)
@@ -413,15 +387,9 @@ struct RequestComposerView: View {
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.bottom, 8)
             }
             if model.choosingProject {
-                if let error = model.catalogError {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(LocalizedStringKey(model.snapshot == nil ? "Project source unavailable." : "Using cached projects."))
-                        Text(error).lineLimit(2).help(error)
-                    }.font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.bottom, 8)
-                }
                 HStack {
-                    if let snapshot = model.snapshot { Text(snapshot.fetchedAt, format: .dateTime.month().day().hour().minute()).font(.caption2).foregroundStyle(.secondary) }
-                    Spacer(); Button("Refresh Projects") { Task { await model.refresh() } }.disabled(model.loading)
+                    Spacer()
+                    Button("Refresh Projects") { model.refresh() }
                 }.padding(.horizontal, 16).padding(.bottom, 8)
             }
             Divider()
@@ -455,7 +423,7 @@ struct RequestComposerView: View {
                 // The old search field resigns during the view swap. Focus after it is detached.
                 DispatchQueue.main.async { focus = picking ? .project : .request }
             }
-            .task { await model.refreshPool(); await model.refresh() }
+            .task { await model.refreshPool() }
             .onDisappear { setBackspace(nil); model.persistDraft() }
             .onChange(of: model.choosingProject) { _, choosing in
                 index = selectable.first ?? 0
@@ -467,7 +435,7 @@ struct RequestComposerView: View {
             }
             .onChange(of: model.poolEntries.count) { _, _ in index = selectable.first ?? 0 }
             .onChange(of: model.settings.queueFolder) { _, _ in Task { await model.refreshPool() } }
-            .onChange(of: model.snapshot?.fetchedAt) { _, _ in index = selectable.first ?? 0 }
+            .onChange(of: model.projects.map(\.id)) { _, _ in index = selectable.first ?? 0 }
             .onKeyPress(.escape) { goBack(); return .handled }
             .onKeyPress(.downArrow) { guard picking else { return .ignored }; move(1); return .handled }
             .onKeyPress(.upArrow) { guard picking else { return .ignored }; move(-1); return .handled }
@@ -511,17 +479,29 @@ struct RequestSettingsView: View {
             Text("ADD saves locally. PROJ starts a ChatGPT chat with these presets.").font(.caption).foregroundStyle(.secondary)
         }
         Section("Projects") {
-            HStack { Text("Project root"); Spacer(); Text(value.projectRoot.isEmpty ? NSLocalizedString("Not configured", comment: "") : value.projectRoot.replacingOccurrences(of: NSHomeDirectory(), with: "~")).lineLimit(1).truncationMode(.middle); Button("Choose…") { choose(\.projectRoot) } }
-            TextField("Godspeed Projects URL", text: $value.catalogURL).accessibilityIdentifier("requests.source")
-            ForEach(RequestSettings.categoryOptions, id: \.self) { category in
-                Toggle(projectCategoryName(category), isOn: Binding(get: { value.categories.contains(category) }, set: { enabled in if enabled { value.categories.append(category) } else { value.categories.removeAll { $0 == category } }; saved = false }))
+            ForEach(value.projectDirectories, id: \.self) { path in
+                HStack {
+                    Text(path.replacingOccurrences(of: NSHomeDirectory(), with: "~")).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    Button("Remove") { value.projectDirectories.removeAll { $0 == path }; saved = false }
+                }
+            }
+            Button("Add Project Directory…") {
+                let panel = NSOpenPanel()
+                panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.allowsMultipleSelection = true
+                if panel.runModal() == .OK {
+                    for url in panel.urls where !value.projectDirectories.contains(url.path) {
+                        value.projectDirectories.append(url.path)
+                    }
+                    saved = false
+                }
             }
         }
         Section("Pinned projects") {
             TextField("Find projects", text: $find).textFieldStyle(.roundedBorder)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
-                    ForEach(ProjectCatalog.localProjects(model.snapshot, settings: value, query: find)) { project in
+                    ForEach(ProjectCatalog.matching(find, in: ProjectCatalog.scan(value))) { project in
                         HStack {
                             Toggle(project.project.name, isOn: Binding(get: { value.pinnedProjects.contains(project.project.id) }, set: { pin in value.pinnedProjects.removeAll { $0 == project.project.id }; if pin { value.pinnedProjects.append(project.project.id) }; saved = false }))
                             Spacer()
@@ -535,12 +515,11 @@ struct RequestSettingsView: View {
         }
         Section {
             HStack {
-                Button("Apply") { saved = model.saveSettings(value); if saved { Task { await model.refresh() } } }.accessibilityIdentifier("requests.apply")
-                Button("Refresh Projects") { Task { await model.refresh() } }.disabled(model.loading)
+                Button("Apply") { saved = model.saveSettings(value) }.accessibilityIdentifier("requests.apply")
+                Button("Refresh Projects") { model.refresh() }
                 if saved { Label("Saved", systemImage: "checkmark").foregroundStyle(.secondary) }
             }
             if let error = model.error { Text(error).font(.caption).foregroundStyle(.red) }
-            if let error = model.catalogError { Text(error).font(.caption).foregroundStyle(.secondary) }
         }
       }
         .onAppear { value = model.settings }

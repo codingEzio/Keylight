@@ -22,25 +22,14 @@ XP or Nothing shell. Hints use the placeholder. Use arrows and Return, or click
 a row. Escape goes back; empty input also supports Backspace. Shift Return
 inserts a line break while editing.
 
-The request workflow is optional. It requires a separately configured Godspeed
-Projects service that provides the `godspeed.project-groups/v1` catalog, plus
-an installed, signed-in compatible ChatGPT desktop app to send requests.
-Keylight does not include or start that service. On a fresh install, the project
-root, queue folder and catalog URL are empty; app search, clipboard history and
-Trash do not require the catalog or network. A previously fetched catalog can
-be used offline; sending still requires the desktop app and its service.
-
-In Settings → Requests, choose the queue folder, project root and Godspeed
-Projects endpoint (`/api/projects?group=all`). The default scope is JobOSS, OSS
-and Private. Other catalog categories are explicit opt-ins. Current/canonical
-repository checkouts and project-level observed checkouts are used; historical
-and former checkouts are ignored. Only existing direct children of the selected
-root are selectable. Missing checkouts remain visible with an explanation.
-Pin projects and use the up action to order them. The model ID and reasoning
-effort and permission preset are editable; defaults are `gpt-6.1-terra`, `high`
-and `Development`. The named permission profile must exist and be allowed in
-the selected project's ChatGPT configuration. Keylight never substitutes a
-broader permission profile or a different model.
+Keylight checks configured project directories on this Mac when you enter
+`ADD` or `PROJ`. Each existing directory is one project, named after its
+folder. The list starts empty. Use Settings → Requests → Projects to add or
+remove individual directories. The project list does not use the network.
+Pin projects and use the up action to order them. Configure a private queue
+folder to save requests. Sending requires a compatible signed-in ChatGPT
+desktop app. Model, reasoning effort and permission presets default to
+`gpt-6.1-terra`, `high` and `Development`.
 
 Chat launch uses the installed desktop app's bundled app-server to prepare an
 empty thread, then its local IPC to apply settings and submit through the
@@ -73,28 +62,23 @@ Continue chatting in the opened ChatGPT chat. Keep the queue in a private,
 trusted directory outside public source control. There is no automatic queue
 execution, cleanup or synchronization.
 
-The project catalog is cached beside the settings and remains available offline.
-Refresh errors leave the previous cache intact and show its timestamp. Refresh
-happens when entering a request flow or explicitly requesting it, never on a
-timer or per keystroke. Drafts are saved when leaving the flow and before a
-submission, including pending request identity for restart/retry. Settings
-exports include request preferences and local paths; they exclude the catalog,
-drafts and queue contents.
+The picker also checks directories when explicitly refreshed. Drafts are saved
+when leaving the flow and before a submission. Existing queued requests remain
+available under their exact checkout path when it is configured. Drafts and
+queue contents stay outside settings exports.
 
 ```sh
-keylight config requests root "$HOME/Projects"
+keylight config requests directories "$HOME/Projects/Example"
 keylight config requests queue "$HOME/Keylight Requests"
-keylight config requests source 'http://127.0.0.1:50000/api/projects?group=all'
-keylight config requests scope 'joboss,oss,private'
 keylight config requests model gpt-6.1-terra
 keylight config requests effort high
 keylight config requests permissions Development
-keylight config requests pins 'example-project-id'
+keylight config requests pins 'PROJECT_ID_FROM_LIST'
 keylight projects refresh
 keylight projects list
 keylight request add 'Investigate the startup error'
-keylight request add --project example-project-id 'Fix keyboard navigation'
-keylight request list example-project-id
+keylight request add --project "$HOME/Projects/Example" 'Fix keyboard navigation'
+keylight request list
 keylight request append /absolute/path/from/receipt.md 'Also check empty input'
 ```
 

@@ -78,14 +78,8 @@
 "Find projects" = "搜索项目";
 "Saved locally" = "已保存到本机";
 "Reveal request" = "显示请求文件";
-"No checkout in project root" = "项目根目录内没有 checkout";
-"Loading projects…" = "正在加载项目…";
-"No projects in this scope" = "此范围内没有项目";
-"Set a project source and root in Settings." = "请在设置中指定项目来源与根目录。";
 "What would you like to change?" = "想实现或修复什么？";
 "Inbox" = "收件箱";
-"Using cached projects." = "正在使用本机项目缓存。";
-"Project source unavailable." = "无法获取项目来源。";
 "Refresh Projects" = "刷新项目列表";
 "↑ ↓ Select · Return Choose" = "↑ ↓ 选择 · Return 确认";
 "Shift Return New line" = "Shift Return 换行";
@@ -98,8 +92,6 @@
 "Reasoning effort" = "推理强度";
 "Requests are saved locally. No model is started." = "请求保存在本机，不会启动模型。";
 "Projects" = "项目";
-"Project root" = "项目根目录";
-"Godspeed Projects URL" = "Godspeed Projects 地址";
 "Pinned projects" = "置顶项目";
 "Move pin up" = "将置顶项目上移";
 "Apply" = "应用";
@@ -112,12 +104,8 @@
 "High" = "高";
 "Xhigh" = "极高";
 "Project checkout is unavailable or outside the selected scope." = "项目 checkout 不可用，或不在选定范围内。";
-"Project catalog is too large." = "项目目录数据过大。";
-"Invalid project catalog." = "项目目录格式无效。";
 "Invalid project identity." = "项目标识数据无效。";
 "Project cache is too large." = "项目缓存数据过大。";
-"Project source did not return HTTP 200." = "项目来源未返回 HTTP 200。";
-"Project source timed out." = "项目来源连接超时。";
 "Cannot create request file." = "无法创建请求文件。";
 "Cannot persist request file." = "无法持久保存请求文件。";
 "Cannot open request directory." = "无法打开请求文件夹。";
@@ -218,3 +206,9 @@
 
 "Open System Settings" = "打开系统设置";
 "Allow Keylight in System Settings → Privacy & Security → System & App Protection Override, then run this shortcut again." = "请在系统设置 → 隐私与安全性 → 系统与 App 保护覆盖中允许 Keylight，然后再次运行此快捷指令。";
+"Add a project directory in Settings." = "请在设置中添加项目目录。";
+"No available project directories" = "没有可用的项目目录";
+"No matching projects" = "没有匹配的项目";
+"Add Project Directory…" = "添加项目目录…";
+"Project directory unavailable" = "项目目录不可用";
+"Remove" = "移除";

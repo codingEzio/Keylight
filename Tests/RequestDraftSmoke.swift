@@ -14,15 +14,23 @@ import Darwin
         let checkout = projects.appendingPathComponent("X-Example")
         try fm.createDirectory(at: checkout, withIntermediateDirectories: true)
         var config = KeylightConfig(); config.requests.queueFolder = blocked.path
-        config.requests.projectRoot = projects.path
-        config.requests.catalogURL = "http://localhost:1/projects"
-        let catalogProject = CatalogProject(id: "example", name: "Example", summary: "", category: "oss", paths: [checkout.path])
+        config.requests.projectDirectories = [checkout.path]
+        let catalogProject = CatalogProject(id: "old-project-id", name: "Example", summary: "", category: "oss", paths: [checkout.path])
         let selected = LocalProject(project: catalogProject, path: checkout.path)
-        try ProjectCatalog.save(ProjectSnapshot(source: config.requests.catalogURL, fetchedAt: Date(), projects: [catalogProject]))
         try ConfigStore.replace(config)
+        let oneOff = RequestModel()
+        oneOff.activate("proj")
+        guard oneOff.choosingProject, oneOff.projects.count == 1,
+              let discovered = oneOff.projects.first, discovered.path == checkout.path else {
+            fatalError("PROJ did not discover the configured local directory")
+        }
+        oneOff.chooseProject(discovered, command: "proj")
+        guard !oneOff.choosingProject, !oneOff.browsingRequests,
+              oneOff.selectedProject?.path == checkout.path else { fatalError("PROJ did not enter its composer") }
+        oneOff.startNew()
         let model = RequestModel(); model.text = "keep this request\n"
         model.activate("add")
-        guard model.choosingProject, model.selectedProject == nil else { fatalError("ADD skipped project selection") }
+        guard model.choosingProject, model.selectedProject == nil, model.projects.map(\.path) == [checkout.path] else { fatalError("ADD skipped project selection") }
         await model.submit()
         guard model.error != nil, model.receipt == nil else { fatalError("missing project accepted") }
         model.selectedProject = selected; model.choosingProject = false
@@ -36,7 +44,7 @@ import Darwin
         guard let receipt = restarted.receipt, restarted.text.isEmpty,
               String(decoding: try Data(contentsOf: URL(fileURLWithPath: receipt.file)), as: UTF8.self).hasSuffix("keep this request\n") else { fatalError("retry did not persist") }
         guard RequestModel().text.isEmpty else { fatalError("saved request reappeared as draft") }
-        let producer = RequestModel(); producer.activate("add"); producer.chooseProject(selected, command: "add")
+        let producer = RequestModel(); producer.activate("add"); producer.chooseProject(ProjectCatalog.scan(config.requests)[0], command: "add")
         await producer.refreshPool()
         guard producer.browsingRequests, producer.queuedRequests.count == 1, let entry = producer.queuedRequests.first else { fatalError("saved request not visible on next ADD") }
         await producer.chooseRequest(entry)

@@ -1,37 +1,36 @@
 import Foundation
 import Darwin
+import CryptoKit
 
 struct RequestSettings: Codable, Equatable, Sendable {
-    static let categoryOptions = ["joboss", "oss", "private", "privateoss", "abandoned", "unclassified"]
     static let effortOptions = ["low", "medium", "high", "xhigh"]
-    var projectRoot = ""
-    var catalogURL = ""
+    var projectDirectories: [String] = []
     var queueFolder = ""
-    var categories = ["joboss", "oss", "private"]
     var pinnedProjects: [String] = []
     var model = "gpt-6.1-terra"
     var reasoningEffort = "high"
     var permissionsProfile = "Development"
 
-    private enum CodingKeys: String, CodingKey { case projectRoot, catalogURL, queueFolder, categories, pinnedProjects, model, reasoningEffort, permissionsProfile }
+    private enum CodingKeys: String, CodingKey { case projectDirectories, queueFolder, pinnedProjects, model, reasoningEffort, permissionsProfile }
     init() {}
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        projectRoot = try c.decode(String.self, forKey: .projectRoot)
-        catalogURL = try c.decode(String.self, forKey: .catalogURL)
-        queueFolder = try c.decode(String.self, forKey: .queueFolder)
-        categories = try c.decode([String].self, forKey: .categories)
-        pinnedProjects = try c.decode([String].self, forKey: .pinnedProjects)
-        model = try c.decode(String.self, forKey: .model)
-        reasoningEffort = try c.decode(String.self, forKey: .reasoningEffort)
-        permissionsProfile = try c.decodeIfPresent(String.self, forKey: .permissionsProfile) ?? "Development"
+        projectDirectories = try c.decodeIfPresent([String].self, forKey: .projectDirectories) ?? projectDirectories
+        queueFolder = try c.decodeIfPresent(String.self, forKey: .queueFolder) ?? queueFolder
+        pinnedProjects = try c.decodeIfPresent([String].self, forKey: .pinnedProjects) ?? pinnedProjects
+        model = try c.decodeIfPresent(String.self, forKey: .model) ?? model
+        reasoningEffort = try c.decodeIfPresent(String.self, forKey: .reasoningEffort) ?? reasoningEffort
+        permissionsProfile = try c.decodeIfPresent(String.self, forKey: .permissionsProfile) ?? permissionsProfile
     }
 
     func validate() throws {
-        guard [projectRoot, queueFolder].allSatisfy({ $0.isEmpty || ($0.hasPrefix("/") && $0.utf8.count <= 4096) }),
-              catalogURL.isEmpty || Self.validURL(catalogURL),
-              categories.count <= Self.categoryOptions.count, Set(categories).count == categories.count,
-              categories.allSatisfy(Self.categoryOptions.contains), pinnedProjects.count <= 500,
+        func absolutePath(_ value: String) -> Bool {
+            value.hasPrefix("/") && value.utf8.count <= 4096 &&
+                !value.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
+        }
+        guard queueFolder.isEmpty || absolutePath(queueFolder),
+              projectDirectories.count <= 64, Set(projectDirectories).count == projectDirectories.count,
+              projectDirectories.allSatisfy(absolutePath), pinnedProjects.count <= 500,
               Set(pinnedProjects).count == pinnedProjects.count,
               pinnedProjects.allSatisfy({ !$0.isEmpty && $0.utf8.count <= 256 }),
               !model.isEmpty, model.utf8.count <= 128,
@@ -40,23 +39,15 @@ struct RequestSettings: Codable, Equatable, Sendable {
               !permissionsProfile.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains),
               Self.effortOptions.contains(reasoningEffort) else { throw ConfigError.invalid }
     }
-    private static func validURL(_ value: String) -> Bool {
-        guard value.utf8.count <= 4096, let url = URL(string: value) else { return false }
-        return ["http", "https"].contains(url.scheme?.lowercased() ?? "") && url.host != nil && url.user == nil && url.password == nil && url.fragment == nil
-    }
 }
 
+// The serialized shape also reads project selections from existing drafts.
 struct CatalogProject: Codable, Identifiable, Sendable {
     let id: String
     let name: String
     let summary: String
     let category: String
     let paths: [String]
-}
-struct ProjectSnapshot: Codable, Sendable {
-    let source: String
-    let fetchedAt: Date
-    let projects: [CatalogProject]
 }
 struct LocalProject: Codable, Identifiable, Sendable {
     let project: CatalogProject
@@ -65,85 +56,30 @@ struct LocalProject: Codable, Identifiable, Sendable {
 }
 
 enum ProjectCatalog {
-    private final class Download: @unchecked Sendable { var result: Result<ProjectSnapshot, Error>? }
-    private struct Checkout: Decodable { let path: String; let state: String }
-    private struct Repository: Decodable { let role: String; let checkouts: [Checkout] }
-    private struct Item: Decodable {
-        let id: String; let name: String; let summary: String?; let category: String?
-        let repositories: [Repository]; let project_checkouts: [Checkout]
-    }
-    private struct Envelope: Decodable { let schema: String; let items: [Item]; let total: Int }
-    static var cacheURL: URL { ConfigStore.file.appendingPathExtension("projects.json") }
-    static func decode(_ data: Data, source: String, now: Date = Date()) throws -> ProjectSnapshot {
-        guard data.count <= 4_000_000 else { throw ConfigError.io("Project catalog is too large.") }
-        let envelope = try JSONDecoder().decode(Envelope.self, from: data)
-        guard envelope.schema == "godspeed.project-groups/v1", envelope.total == envelope.items.count,
-              envelope.items.count <= 5000, Set(envelope.items.map(\.id)).count == envelope.items.count else { throw ConfigError.io("Invalid project catalog.") }
-        let projects = try envelope.items.map { item -> CatalogProject in
-            guard !item.id.isEmpty, item.id.utf8.count <= 256, !item.name.isEmpty, item.name.utf8.count <= 1024 else { throw ConfigError.io("Invalid project identity.") }
-            // Historical repositories and former checkouts never become development targets.
-            let checkouts = item.project_checkouts + item.repositories.filter { ["current", "canonical"].contains($0.role) }.flatMap(\.checkouts)
-            let paths = Set(checkouts.filter { $0.state == "observed" && $0.path.hasPrefix("/") && $0.path.utf8.count <= 4096 }.map(\.path)).sorted()
-            return CatalogProject(id: item.id, name: item.name, summary: item.summary ?? "", category: item.category ?? "unclassified", paths: paths)
+    static func scan(_ settings: RequestSettings) -> [LocalProject] {
+        let fs = FileManager.default
+        var seen = Set<String>()
+        let projects = settings.projectDirectories.compactMap { directory -> LocalProject? in
+            let url = URL(fileURLWithPath: directory).resolvingSymlinksInPath().standardizedFileURL
+            var isDirectory: ObjCBool = false
+            guard fs.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue,
+                  fs.isReadableFile(atPath: url.path), seen.insert(url.path).inserted else { return nil }
+            let name = url.lastPathComponent.isEmpty ? url.path : url.lastPathComponent
+            let id = "local-" + SHA256.hash(data: Data(url.path.utf8)).map { String(format: "%02x", $0) }.joined()
+            return LocalProject(project: CatalogProject(id: id, name: name, summary: "", category: "local", paths: [url.path]), path: url.path)
         }
-        return ProjectSnapshot(source: source, fetchedAt: now, projects: projects)
-    }
-    static func load(source: String) throws -> ProjectSnapshot? {
-        guard FileManager.default.fileExists(atPath: cacheURL.path) else { return nil }
-        let data = try Data(contentsOf: cacheURL)
-        guard data.count <= 4_000_000 else { throw ConfigError.io("Project cache is too large.") }
-        let cache = try JSONDecoder().decode(ProjectSnapshot.self, from: data)
-        return cache.source == source ? cache : nil
-    }
-    static func save(_ snapshot: ProjectSnapshot) throws {
-        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
-        try ConfigStore.withLock { try privateAtomicWrite(encoder.encode(snapshot), to: cacheURL) }
-    }
-    static func fetch(source: String) async throws -> ProjectSnapshot {
-        guard let url = URL(string: source) else { throw ConfigError.invalid }
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 5; config.timeoutIntervalForResource = 8; config.urlCache = nil
-        let session = URLSession(configuration: config); defer { session.invalidateAndCancel() }
-        let (data, response) = try await session.data(from: url)
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { throw ConfigError.io("Project source did not return HTTP 200.") }
-        return try decode(data, source: source)
-    }
-    static func fetchBlocking(source: String) throws -> ProjectSnapshot {
-        guard let url = URL(string: source) else { throw ConfigError.invalid }
-        let box = Download(), semaphore = DispatchSemaphore(value: 0)
-        let config = URLSessionConfiguration.ephemeral; config.timeoutIntervalForRequest = 5; config.timeoutIntervalForResource = 8; config.urlCache = nil
-        let session = URLSession(configuration: config); defer { session.invalidateAndCancel() }
-        session.dataTask(with: url) { data, response, error in
-            box.result = Result {
-                if let error { throw error }
-                guard let http = response as? HTTPURLResponse, http.statusCode == 200, let data else { throw ConfigError.io("Project source did not return HTTP 200.") }
-                return try decode(data, source: source)
-            }
-            semaphore.signal()
-        }.resume()
-        guard semaphore.wait(timeout: .now() + 10) == .success, let result = box.result else { throw ConfigError.io("Project source timed out.") }
-        return try result.get()
-    }
-    static func localProjects(_ snapshot: ProjectSnapshot?, settings: RequestSettings, query: String = "") -> [LocalProject] {
-        guard let snapshot, snapshot.source == settings.catalogURL, !settings.projectRoot.isEmpty else { return [] }
-        let root = URL(fileURLWithPath: settings.projectRoot).resolvingSymlinksInPath().standardizedFileURL
         let pins = Dictionary(uniqueKeysWithValues: settings.pinnedProjects.enumerated().map { ($1, $0) })
-        let matching = snapshot.projects.filter { settings.categories.contains($0.category) && (query.isEmpty || ($0.name + " " + $0.id + " " + $0.summary).localizedStandardContains(query)) }
-        return matching.flatMap { project -> [LocalProject] in
-            let paths = Set(project.paths.compactMap { path -> String? in
-                let url = URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL
-                var directory: ObjCBool = false
-                guard url.deletingLastPathComponent() == root, !url.lastPathComponent.hasPrefix("."), !url.lastPathComponent.hasPrefix("_"), !url.lastPathComponent.hasSuffix("-worktrees"),
-                      FileManager.default.fileExists(atPath: url.path, isDirectory: &directory), directory.boolValue else { return nil }
-                return url.path
-            }).sorted()
-            return paths.isEmpty ? [LocalProject(project: project, path: nil)] : paths.map { LocalProject(project: project, path: $0) }
-        }.sorted {
+        return projects.sorted {
             let a = pins[$0.project.id] ?? Int.max, b = pins[$1.project.id] ?? Int.max
             if a != b { return a < b }
             let order = $0.project.name.localizedStandardCompare($1.project.name)
             return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
         }
+    }
+
+    static func matching(_ query: String, in projects: [LocalProject]) -> [LocalProject] {
+        guard !query.isEmpty else { return projects }
+        return projects.filter { $0.project.name.localizedStandardContains(query) || ($0.path ?? "").localizedStandardContains(query) }
     }
 }
 
