@@ -114,6 +114,6 @@ struct RecentCommandChip: View {
                 .clipShape(RoundedRectangle(cornerRadius: corner))
                 .overlay(RoundedRectangle(cornerRadius: corner).strokeBorder(selected ? accent : hovered ? accent.opacity(0.55) : appearance.border.opacity(appearance.cyber || appearance.xp ? 0.7 : 0.35), lineWidth: selected ? 1.5 : 1))
                 .contentShape(RoundedRectangle(cornerRadius: corner))
-        }.buttonStyle(.plain).onHover { hovered = $0 }
+        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : []).onHover { hovered = $0 }
     }
 }
