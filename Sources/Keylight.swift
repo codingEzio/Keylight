@@ -13,6 +13,7 @@ struct Entry: Identifiable {
     let isAction: Bool
     var backgroundOnly = false
     var installerName = false
+    var isParallelsApp = false
 }
 
 @MainActor final class Model: ObservableObject {
@@ -124,7 +125,7 @@ struct Entry: Identifiable {
                     let name = FileManager.default.displayName(atPath: p).replacingOccurrences(of: ".app", with: "")
                     let background = AppClassification.backgroundOnly(path: p)
                     let installer = AppClassification.installerName(name)
-                    let item = Entry(id: p, name: name, url: url, icon: AppIcons.load(path: p, style: iconStyle), isAction: false, backgroundOnly: background, installerName: installer)
+                    let item = Entry(id: p, name: name, url: url, icon: AppIcons.load(path: p, style: iconStyle), isAction: false, backgroundOnly: background, installerName: installer, isParallelsApp: AppClassification.isParallelsApp(path: p))
                     allApps.append(item)
                     if !excluded.contains(p) { found.append(item) }
                 }
@@ -510,21 +511,39 @@ struct SearchView: View {
                 }
                 if model.matches.isEmpty { Text(LocalizedStringKey(model.isScanning ? "Searching…" : "No results")).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding() }
                 ForEach(Array(model.matches.enumerated()), id: \.element.id) { i, e in
+                    let selected = recentIndex == nil && i == model.selected
                     Button {
                         if clickedID == e.id && model.selected == i { activateResult(e) }
                         else { model.selected = i; recentIndex = nil; clickedID = e.id; focus = true }
                     } label: {
                         HStack(spacing: 12) {
-                            if appearance.nothing { Circle().fill(recentIndex == nil && i == model.selected ? appearance.accent : .clear).frame(width: 6, height: 6) }
+                            if appearance.nothing { Circle().fill(selected ? appearance.accent : .clear).frame(width: 6, height: 6) }
                             Image(nsImage: e.icon).renderingMode(e.isAction ? .template : .original).resizable()
                                 .frame(width: 29, height: 29)
-                            matchText(e.name).font(appearance.rowFont).lineLimit(1)
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                matchText(e.name).font(appearance.rowFont).lineLimit(1)
+                                if e.isParallelsApp {
+                                    let badge = RoundedRectangle(cornerRadius: min(appearance.rowCornerRadius, 7))
+                                    Text(verbatim: "Parallels")
+                                        .font(.system(size: 14, weight: .bold))
+                                        .foregroundStyle(appearance.dark ? Color.black : Color.white)
+                                        .fixedSize()
+                                        .padding(.horizontal, 8).frame(height: 24)
+                                        .background(appearance.foreground.opacity(0.88), in: badge)
+                                        .overlay(badge.strokeBorder(appearance.foreground, lineWidth: 1))
+                                }
+                            }
                             Spacer()
-                            if recentIndex == nil && i == model.selected { Text("↵").font(.system(size: 16, weight: .medium)).foregroundStyle(appearance.nothing ? appearance.accent : appearance.rowForeground) }
+                            if selected {
+                                Text("↵").font(.system(size: 16, weight: .medium))
+                                    .foregroundStyle(appearance.nothing ? appearance.accent : appearance.rowForeground)
+                            }
                         }
                             .foregroundStyle(appearance.rowForeground)
-                            .padding(.horizontal, 12).frame(height: 45).background(recentIndex == nil && i == model.selected ? appearance.selection : .clear).clipShape(RoundedRectangle(cornerRadius: appearance.rowCornerRadius))
-                    }.buttonStyle(.plain).accessibilityAddTraits(recentIndex == nil && i == model.selected ? .isSelected : []).id(e.id)
+                            .padding(.horizontal, 12).frame(height: 45).background(selected ? appearance.selection : .clear).clipShape(RoundedRectangle(cornerRadius: appearance.rowCornerRadius))
+                    }.buttonStyle(.plain)
+                        .accessibilityLabel(Text(verbatim: e.isParallelsApp ? "\(e.name), Parallels" : e.name))
+                        .accessibilityAddTraits(selected ? .isSelected : []).id(e.id)
                 }
                 }.padding(8)
               }.frame(height: LauncherAppearance.resultsHeight)
