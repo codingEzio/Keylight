@@ -191,7 +191,7 @@
 "Clipboard storage is full; the item was not saved." = "剪貼簿儲存已滿，內容未儲存。";
 "Clipboard history queue is full; an item was not saved." = "剪貼簿歷史佇列已滿，有一筆內容未儲存。";
 "Record clipboard history" = "記錄剪貼簿歷史";
-"Text is stored locally without encryption. Unmarked passwords may be saved." = "文字會未經加密地保存在本機；未標記的密碼可能被記錄。";
+"Text and images are stored locally without encryption. Unmarked passwords may be saved." = "文字和圖片會未經加密地保存在本機；未標記的密碼可能被記錄。";
 "Clipboard recording is off. Enable it in Settings." = "剪貼簿記錄已關閉。可在設定中開啟。";
 "Close" = "關閉";
 "Default Web Browser" = "預設網頁瀏覽器";
@@ -212,3 +212,11 @@
 "Add Project Directory…" = "加入專案目錄…";
 "Project directory unavailable" = "專案目錄無法使用";
 "Remove" = "移除";
+"Image" = "圖片";
+"Text" = "文字";
+"Search clipboard" = "搜尋剪貼簿";
+"Clear search" = "清除搜尋";
+"No matches" = "找不到符合的記錄";
+"Copied" = "已複製";
+"↑↓   ⌘C Copy   ↵ Copy & close" = "↑↓   ⌘C 複製   ↵ 複製並關閉";
+"Could not process this clipboard image." = "無法處理這張剪貼簿圖片。";

@@ -191,7 +191,7 @@
 "Clipboard storage is full; the item was not saved." = "Clipboard storage is full; the item was not saved.";
 "Clipboard history queue is full; an item was not saved." = "Clipboard history queue is full; an item was not saved.";
 "Record clipboard history" = "Record clipboard history";
-"Text is stored locally without encryption. Unmarked passwords may be saved." = "Text is stored locally without encryption. Unmarked passwords may be saved.";
+"Text and images are stored locally without encryption. Unmarked passwords may be saved." = "Text and images are stored locally without encryption. Unmarked passwords may be saved.";
 "Clipboard recording is off. Enable it in Settings." = "Clipboard recording is off. Enable it in Settings.";
 "Close" = "Close";
 "Default Web Browser" = "Default Web Browser";
@@ -212,3 +212,11 @@
 "Add Project Directory…" = "Add Project Directory…";
 "Project directory unavailable" = "Project directory unavailable";
 "Remove" = "Remove";
+"Image" = "Image";
+"Text" = "Text";
+"Search clipboard" = "Search clipboard";
+"Clear search" = "Clear search";
+"No matches" = "No matches";
+"Copied" = "Copied";
+"↑↓   ⌘C Copy   ↵ Copy & close" = "↑↓   ⌘C Copy   ↵ Copy & close";
+"Could not process this clipboard image." = "Could not process this clipboard image.";

@@ -24,5 +24,5 @@ cat > "$work/Fixture Calculator.app/Contents/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 swiftc -module-cache-path "$work/module-cache" "$work/app.swift" -o "$work/Fixture Calculator.app/Contents/MacOS/fixture"
-swiftc -D KEYLIGHT_FIXTURE -module-cache-path "$work/module-cache" Sources/*.swift Tests/SearchLaunchSmoke.swift -o "$work/check"
+sh Tests/compile_fixture.sh -D KEYLIGHT_FIXTURE -module-cache-path "$work/module-cache" Sources/*.swift Tests/SearchLaunchSmoke.swift -o "$work/check"
 "$work/check" "$work"

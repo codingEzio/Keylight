@@ -191,7 +191,7 @@
 "Clipboard storage is full; the item was not saved." = "剪贴板存储已满，内容未保存。";
 "Clipboard history queue is full; an item was not saved." = "剪贴板历史队列已满，有一条内容未保存。";
 "Record clipboard history" = "记录剪贴板历史";
-"Text is stored locally without encryption. Unmarked passwords may be saved." = "文本会未经加密地保存在本机；未标记的密码可能被记录。";
+"Text and images are stored locally without encryption. Unmarked passwords may be saved." = "文本和图片会未经加密地保存在本机；未标记的密码可能被记录。";
 "Clipboard recording is off. Enable it in Settings." = "剪贴板记录已关闭。可在设置中开启。";
 "Close" = "关闭";
 "Default Web Browser" = "默认网页浏览器";
@@ -212,3 +212,11 @@
 "Add Project Directory…" = "添加项目目录…";
 "Project directory unavailable" = "项目目录不可用";
 "Remove" = "移除";
+"Image" = "图片";
+"Text" = "文本";
+"Search clipboard" = "搜索剪贴板";
+"Clear search" = "清除搜索";
+"No matches" = "没有匹配的记录";
+"Copied" = "已复制";
+"↑↓   ⌘C Copy   ↵ Copy & close" = "↑↓   ⌘C 复制   ↵ 复制并关闭";
+"Could not process this clipboard image." = "无法处理这张剪贴板图片。";

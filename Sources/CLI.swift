@@ -20,7 +20,7 @@ enum CLI {
       Keylight config exclude add|remove APP_PATH
       Keylight config scripts PATH|clear
       Keylight config icons Original|System
-      Keylight config clipboard on|off Enable or disable text clipboard recording
+      Keylight config clipboard on|off Enable or disable text and image clipboard recording
       Keylight config alias add|remove APP_PATH ALIAS
       Keylight config learning reset    Reset learned search ranking
       Keylight config requests FIELD VALUE

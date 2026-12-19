@@ -382,6 +382,7 @@ struct SearchView: View {
     @ObservedObject var model: Model
     let close: () -> Void
     let setRequestBackspace: ((() -> Bool)?) -> Void
+    var setClipboardKey: (((UInt16) -> Bool)?) -> Void = { _ in }
     var setSearchKeyHandler: (((UInt16) -> Bool)?) -> Void = { _ in }
     @FocusState private var focus: Bool
     @State private var clickedID: String?
@@ -410,7 +411,7 @@ struct SearchView: View {
             if showingEmptyTrash {
                 EmptyTrashView(appearance: appearance, cancel: { showingEmptyTrash = false; returnToSearch() })
             } else if showingClipboard {
-                ClipboardView(history: model.clipboard, appearance: appearance, back: { showingClipboard = false; returnToSearch() }, close: close)
+                ClipboardView(history: model.clipboard, appearance: appearance, back: { showingClipboard = false; returnToSearch() }, close: close, install: setClipboardKey)
             } else if let command = requestCommand {
                 RequestComposerView(model: model.requests, command: command, appearance: appearance, back: returnToSearch, close: close, setBackspace: setRequestBackspace)
             } else { searchContent }
@@ -650,7 +651,7 @@ struct SettingsView: View {
                 Picker("App icons", selection: $model.iconStyle) { Text("Original (when available)").tag("Original"); Text("System").tag("System") }
                 Toggle("Record clipboard history", isOn: $model.clipboardHistoryEnabled)
                     .accessibilityIdentifier("settings.clipboardHistory")
-                Text("Text is stored locally without encryption. Unmarked passwords may be saved.").font(.caption).foregroundStyle(.secondary)
+                Text("Text and images are stored locally without encryption. Unmarked passwords may be saved.").font(.caption).foregroundStyle(.secondary)
                 if model.modifier == "⌘" && model.key == "Space" { Text("Spotlight may use this shortcut.").foregroundStyle(.secondary).font(.caption) }
                 if let error = model.error { Text(error).foregroundStyle(.red).font(.caption) }
             }
@@ -705,8 +706,11 @@ final class KeyPanel: NSPanel {
     var excludeSelected: ((UndoManager?) -> Void)?
     var refreshApps: (() -> Void)?
     var requestBackspace: (() -> Bool)?
+    var clipboardKey: ((UInt16) -> Bool)?
     var searchKeyHandler: ((UInt16) -> Bool)?
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+           (firstResponder as? NSTextView)?.hasMarkedText() != true, event.keyCode != 8, clipboardKey?(event.keyCode) == true { return }
         if event.type == .keyDown, event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
            let editor = firstResponder as? NSTextView, !editor.hasMarkedText(), searchKeyHandler?(event.keyCode) == true { return }
         // The field editor consumes an empty Backspace before SwiftUI onKeyPress.
@@ -733,6 +737,10 @@ final class KeyPanel: NSPanel {
         return super.performKeyEquivalent(with: event)
     }
     private func handleEditingKey(_ event: NSEvent) -> Bool {
+        if event.charactersIgnoringModifiers?.lowercased() == "c",
+           event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+           (firstResponder as? NSTextView)?.selectedRange().length ?? 0 == 0,
+           (firstResponder as? NSTextView)?.hasMarkedText() != true, clipboardKey?(8) == true { return true }
         if event.charactersIgnoringModifiers == ",", event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command {
             showSettings?(); return true
         }
@@ -794,7 +802,7 @@ final class KeyPanel: NSPanel {
         }
         model.query = ""; model.selected = 0
         let p = KeyPanel(contentRect: NSRect(x: 0,y: 0,width: LauncherAppearance.width,height: LauncherAppearance.height), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        let content = SearchView(model: model, close: { [weak self] in self?.model.requests.persistDraft(); self?.panel?.orderOut(nil) }, setRequestBackspace: { [weak p] callback in p?.requestBackspace = callback }, setSearchKeyHandler: { [weak p] callback in p?.searchKeyHandler = callback })
+        let content = SearchView(model: model, close: { [weak self] in self?.model.requests.persistDraft(); self?.panel?.orderOut(nil) }, setRequestBackspace: { [weak p] callback in p?.requestBackspace = callback }, setClipboardKey: { [weak p] callback in p?.clipboardKey = callback }, setSearchKeyHandler: { [weak p] callback in p?.searchKeyHandler = callback })
         p.refreshApps = { [weak self] in self?.model.refresh() }
         p.showSettings = { [weak self] in self?.model.requests.persistDraft(); self?.panel?.orderOut(nil); self?.openSettings() }
         p.excludeSelected = { [weak self] manager in self?.model.excludeSelectedApp(undoManager: manager) }
