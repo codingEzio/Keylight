@@ -5,6 +5,12 @@ import Darwin
     struct Item { let name: String; let id: String; var aliases: [String] = [] }
 
     static func main() throws {
+        let cache = SearchResults<Int>()
+        precondition(cache.forQuery("a") { [1] } == [1])
+        precondition(cache.forQuery("a") { fatalError("duplicate ranking") } == [1])
+        precondition(cache.forQuery("b") { [2] } == [2])
+        cache.invalidate()
+        precondition(cache.forQuery("b") { [3] } == [3])
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("keylight-learning-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }

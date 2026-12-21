@@ -95,6 +95,21 @@ enum SearchHistoryStore {
     }
 }
 
+/// SwiftUI reads the same ranking for counts, rows, and keyboard navigation.
+final class SearchResults<Item> {
+    private var last: (query: String, locale: Locale, items: [Item])?
+
+    func invalidate() { last = nil }
+
+    func forQuery(_ query: String, compute: () -> [Item]) -> [Item] {
+        let locale = Locale.current
+        if let last, last.query == query, last.locale == locale { return last.items }
+        let items = compute()
+        last = (query, locale, items)
+        return items
+    }
+}
+
 enum Search {
     static func ordered<T>(_ items: [T], query: String, name: (T) -> String, aliases: (T) -> [String], identity: (T) -> String, history: SearchHistory = SearchHistory(), priority: (T) -> Int = { _ in 0 }) -> [T] {
         guard !query.isEmpty else { return items }

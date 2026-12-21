@@ -27,8 +27,8 @@ struct Entry: Identifiable {
     @Published var scripts = "" { didSet { save(\.scripts, scripts); if ready && !reloading { refresh() } } }
     @Published var clipboardHistoryEnabled = false { didSet { save(\.clipboardHistoryEnabled, clipboardHistoryEnabled); if ready && !reloading { if clipboardHistoryEnabled { clipboard.start() } else { clipboard.stop() } } } }
     @Published var iconStyle = "Original" { didSet { save(\.iconStyle, iconStyle); if ready && !reloading { refresh() } } }
-    @Published var aliases: [String: [String]] = [:]
-    @Published private(set) var searchHistory = SearchHistory()
+    @Published var aliases: [String: [String]] = [:] { didSet { results.invalidate() } }
+    @Published private(set) var searchHistory = SearchHistory() { didSet { results.invalidate() } }
     @Published private(set) var learningError: String?
     @Published private(set) var recentCommands: [String] = []
     private let recentQueue = DispatchQueue(label: "local.keylight.recent-commands", qos: .utility)
@@ -82,7 +82,7 @@ struct Entry: Identifiable {
     }
     @Published var query = ""
     @Published var selected = 0
-    @Published var entries: [Entry] = []
+    @Published var entries: [Entry] = [] { didSet { results.invalidate() } }
     @Published var allApps: [Entry] = []
     @Published var isScanning = false
     @Published var unavailableFolders: [String] = []
@@ -98,10 +98,15 @@ struct Entry: Identifiable {
     var excluded: [String] { (try? JSONDecoder().decode([String].self, from: Data(excludeJSON.utf8))) ?? [] }
     func encode(_ a: [String]) -> String { String(data: (try? JSONEncoder().encode(a)) ?? Data("[]".utf8), encoding: .utf8) ?? "[]" }
     private lazy var emptyTrashEntry = Entry(id: "keylight:empty-trash", name: NSLocalizedString("Empty Trash", comment: ""), url: nil, icon: NSImage(systemSymbolName: "trash", accessibilityDescription: nil) ?? NSImage(), isAction: true)
+    private let results = SearchResults<Entry>()
     var matches: [Entry] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return entries }
-        return Search.ordered(entries + [emptyTrashEntry], query: q, name: { $0.name }, aliases: { entry in
+        return results.forQuery(q) { rankedEntries(q) }
+    }
+
+    private func rankedEntries(_ q: String) -> [Entry] {
+        Search.ordered(entries + [emptyTrashEntry], query: q, name: { $0.name }, aliases: { entry in
             if entry.id == "keylight:empty-trash" { return ["emp", "empty trash"] }
             return SystemSettings.find(entry.id)?.aliases ?? (entry.isAction ? [] : (aliases[entry.id] ?? []))
         }, identity: { $0.id }, history: searchHistory, priority: { $0.isAction ? 1 : 0 })
