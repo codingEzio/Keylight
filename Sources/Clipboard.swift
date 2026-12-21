@@ -247,10 +247,17 @@ final class ClipboardStore: @unchecked Sendable {
                       let type = UTType(filenameExtension: url.pathExtension), type.conforms(to: .image),
                       !type.conforms(to: .gif) else { continue }
                 enqueue(bytes: 0, text: nil) { store, date in
-                    let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .isSymbolicLinkKey])
-                    guard values.isRegularFile == true, values.isSymbolicLink != true,
-                          let size = values.fileSize, size <= 128_000_000 else { throw ClipboardImage.invalid }
-                    return try store.saveImage(Data(contentsOf: url, options: .mappedIfSafe), at: date)
+                    let data: Data
+                    do {
+                        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .isSymbolicLinkKey])
+                        guard values.isRegularFile == true, values.isSymbolicLink != true,
+                              let size = values.fileSize, size <= 128_000_000 else { throw ClipboardImage.invalid }
+                        data = try Data(contentsOf: url, options: .mappedIfSafe)
+                    } catch CocoaError.fileReadNoSuchFile, CocoaError.fileNoSuchFile {
+                        // A copied file can disappear before the background reader opens it.
+                        return false
+                    }
+                    return try store.saveImage(data, at: date)
                 }
             }
             return

@@ -125,7 +125,8 @@ import Darwin
         let file = root.appendingPathComponent("sample.heic")
         try encoded("public.heic").write(to: file)
         board.clearContents()
-        precondition(board.writeObjects([file as NSURL]))
+        let missing = root.appendingPathComponent("missing.jpeg")
+        precondition(board.writeObjects([missing as NSURL, file as NSURL]))
         captures.poll()
         captures.finish()
         let reopened = ClipboardStore(directory: images)
@@ -147,6 +148,8 @@ import Darwin
         captures.start()
         captures.load()
         wait { !captures.loading }
+        precondition(captures.error == nil, "a stale image URL must not leave a launcher warning")
+        print("PASS: skipped missing JPEG and captured the next image without a warning")
         var done = false
         captures.copy(captures.items.last!) { done = true }
         wait { done }
