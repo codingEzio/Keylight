@@ -220,3 +220,10 @@
 "Copied" = "已复制";
 "↑↓   ⌘C Copy   ↵ Copy & close" = "↑↓   ⌘C 复制   ↵ 复制并关闭";
 "Could not process this clipboard image." = "无法处理这张剪贴板图片。";
+"Cannot divide by zero" = "不能除以零";
+"Hidden %@. Press ⌘Z to undo." = "已隐藏 %@，按 ⌘Z 撤销。";
+"Hidden" = "已隐藏";
+"Hidden in Settings" = "已在设置中隐藏";
+"Custom" = "自定义";
+"Discovered app folders" = "发现的应用文件夹";
+"Remove %d missing" = "移除 %d 个缺失项";

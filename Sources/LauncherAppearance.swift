@@ -1,5 +1,11 @@
 import SwiftUI
 
+/// Single timing source for launcher feedback and state transitions.
+enum LauncherMotion {
+    static let feedback: Animation = .easeOut(duration: 0.08)
+    static let transition: Animation = .easeOut(duration: 0.12)
+}
+
 // One appearance and geometry contract for app search and inline commands.
 struct LauncherAppearance {
     static let width: CGFloat = 560

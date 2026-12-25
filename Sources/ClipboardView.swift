@@ -27,7 +27,7 @@ struct ClipboardView: View {
             NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
                 userInfo: [.announcement: NSLocalizedString("Copied", comment: ""), .priority: NSAccessibilityPriorityLevel.high.rawValue])
             reset = Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(dismiss ? 260 : 1200))
+                try? await Task.sleep(for: .milliseconds(dismiss ? 180 : 1200))
                 guard !Task.isCancelled else { return }
                 copied = nil
                 if dismiss { close() }
@@ -114,7 +114,7 @@ struct ClipboardView: View {
                 Spacer()
                 Text("↑↓   ⌘C Copy   ↵ Copy & close")
             }.font(.caption.weight(.medium)).padding(.horizontal, 18).frame(height: 32)
-                .animation(reduced ? nil : .easeOut(duration: 0.12), value: copied)
+                .animation(reduced ? nil : LauncherMotion.transition, value: copied)
         }
         .onAppear { install(key); reload(); DispatchQueue.main.async { focused = true } }
         .onDisappear { install(nil); reset?.cancel() }
@@ -166,7 +166,7 @@ private struct ClipboardRow: View {
         .contentShape(Rectangle())
         .help(item.isImage ? item.id : item.preview)
         .onHover { hovered = $0 }
-        .animation(reduced ? nil : .easeOut(duration: 0.12), value: selected)
+        .animation(reduced ? nil : LauncherMotion.transition, value: selected)
         .onTapGesture(count: 2) { copy(true) }
         .simultaneousGesture(TapGesture().onEnded { select() })
         .contextMenu { Button("Copy", systemImage: "doc.on.doc") { copy(false) } }

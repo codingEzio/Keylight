@@ -220,3 +220,10 @@
 "Copied" = "Copied";
 "↑↓   ⌘C Copy   ↵ Copy & close" = "↑↓   ⌘C Copy   ↵ Copy & close";
 "Could not process this clipboard image." = "Could not process this clipboard image.";
+"Cannot divide by zero" = "Cannot divide by zero";
+"Hidden %@. Press ⌘Z to undo." = "Hidden %@. Press ⌘Z to undo.";
+"Hidden" = "Hidden";
+"Hidden in Settings" = "Hidden in Settings";
+"Custom" = "Custom";
+"Discovered app folders" = "Discovered app folders";
+"Remove %d missing" = "Remove %d missing";
