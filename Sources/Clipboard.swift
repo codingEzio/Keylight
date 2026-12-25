@@ -52,9 +52,36 @@ final class ClipboardStore: @unchecked Sendable {
         let suffix = String((0..<5).map { _ in alphabet.randomElement()! })
         return prefix + String(format: "-%06lld-", us % 1_000_000) + suffix + ".webp"
     }
-    private func inventory() throws -> ([(URL, Int64)], Int64, Int64) {
+    private struct DirectoryStamp: Equatable {
+        let inode: UInt64
+        let nlink: UInt16
+        let size: Int64
+        let mtimeSec: Int
+        let mtimeNSec: Int
+        static func from(_ info: stat) -> DirectoryStamp {
+            DirectoryStamp(
+                inode: info.st_ino,
+                nlink: info.st_nlink,
+                size: info.st_size,
+                mtimeSec: info.st_mtimespec.tv_sec,
+                mtimeNSec: info.st_mtimespec.tv_nsec
+            )
+        }
+    }
+    private var cachedInventory: (stamp: DirectoryStamp, entries: [(URL, Int64)], total: Int64, block: Int64)?
+
+    private func inventory(forceRefresh: Bool = false) throws -> ([(URL, Int64)], Int64, Int64) {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         try ConfigStore.requirePrivateDirectory(directory)
+        var dirInfo = stat()
+        guard lstat(directory.path, &dirInfo) == 0, dirInfo.st_uid == geteuid(),
+              (dirInfo.st_mode & S_IFMT) == S_IFDIR, dirInfo.st_size >= 0, dirInfo.st_blocks >= 0 else {
+            throw ConfigError.io("Cannot safely measure clipboard storage.")
+        }
+        let stamp = DirectoryStamp.from(dirInfo)
+        if !forceRefresh, let cached = cachedInventory, cached.stamp == stamp {
+            return (cached.entries, cached.total, cached.block)
+        }
         var fs = statfs()
         guard statfs(directory.path, &fs) == 0 else { throw ConfigError.io("Cannot measure clipboard storage.") }
         let block = max(Int64(fs.f_bsize), 4096)
@@ -66,7 +93,7 @@ final class ClipboardStore: @unchecked Sendable {
             }
             return max(Int64(info.st_size), Int64(info.st_blocks) * 512)
         }
-        var total = try charge(directory, requireDirectory: true)
+        var total = max(Int64(dirInfo.st_size), Int64(dirInfo.st_blocks) * 512)
         var entries: [(URL, Int64, Int64)] = []
         let urls = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
         for url in urls {
@@ -84,7 +111,9 @@ final class ClipboardStore: @unchecked Sendable {
             }
         }
         entries.sort { $0.2 == $1.2 ? $0.0.lastPathComponent < $1.0.lastPathComponent : $0.2 < $1.2 }
-        return (entries.map { ($0.0, $0.1) }, total, block)
+        let mapped = entries.map { ($0.0, $0.1) }
+        cachedInventory = (stamp, mapped, total, block)
+        return (mapped, total, block)
     }
     func save(_ text: String, at date: Date = Date()) throws -> Bool {
         guard text.utf8.count <= Self.maxItemBytes else { throw ConfigError.io(NSLocalizedString("Clipboard text exceeds 16 MB and was not saved.", comment: "")) }
@@ -113,7 +142,7 @@ final class ClipboardStore: @unchecked Sendable {
             used -= bytes
             removed = true
         }
-        if removed { (_, used, _) = try inventory() }
+        if removed { (_, used, _) = try inventory(forceRefresh: true) }
         guard used <= limit - charge - overhead else { throw ConfigError.io(NSLocalizedString("Clipboard storage is full; the item was not saved.", comment: "")) }
         var name = image ? imageName(date) : String(format: "%020llu", UInt64(date.timeIntervalSince1970 * 1_000_000)) + "-" + UUID().uuidString + ".txt"
         while image && FileManager.default.fileExists(atPath: directory.appendingPathComponent(name).path) {
@@ -121,7 +150,7 @@ final class ClipboardStore: @unchecked Sendable {
         }
         let destination = directory.appendingPathComponent(name)
         try privateAtomicWrite(data, to: destination)
-        var (afterEntries, after, _) = try inventory()
+        var (afterEntries, after, _) = try inventory(forceRefresh: true)
         // If the filesystem allocates unexpectedly more than estimated, reject
         // this new record rather than retain a directory above its stated cap.
         if after > limit {
@@ -221,8 +250,9 @@ final class ClipboardStore: @unchecked Sendable {
         // Do not capture a clipboard value copied before recording was enabled.
         change = pasteboard.changeCount; lastText = nil; recording = true
         limitNotice = UserDefaults.standard.bool(forKey: "clipboardLimitNotice")
-        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in Task { @MainActor in self?.poll() } }
-        timer.tolerance = 0.025
+        // Poll twice per second instead of 10 Hz to reduce idle wakeups.
+        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in Task { @MainActor in self?.poll() } }
+        timer.tolerance = 0.15
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
     }
