@@ -29,7 +29,7 @@ open dist/Keylight.app
 |---|---|
 | ⌘ Space | 打开 Keylight |
 | ↑ ↓ / Return | 选择／打开结果 |
-| ⌘ M / ⌘ Z | 排除所选应用／撤销 |
+| ⌘ ⇧ H / ⌘ Z | 排除所选应用／撤销 |
 | ⌘ , | 打开设置 |
 | ⌘ R / ⌘ Q | 刷新应用／退出 Keylight |
 

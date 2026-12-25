@@ -29,7 +29,7 @@ open dist/Keylight.app
 |---|---|
 | ⌘ Space | 開啟 Keylight |
 | ↑ ↓ / Return | 選取／開啟結果 |
-| ⌘ M / ⌘ Z | 排除所選 App／復原 |
+| ⌘ ⇧ H / ⌘ Z | 排除所選 App／復原 |
 | ⌘ , | 開啟設定 |
 | ⌘ R / ⌘ Q | 重新整理 App／結束 Keylight |
 

@@ -29,7 +29,7 @@ open dist/Keylight.app
 |---|---|
 | ⌘ Space | Keylight 열기 |
 | ↑ ↓ / Return | 결과 선택／열기 |
-| ⌘ M / ⌘ Z | 선택한 앱 제외／실행 취소 |
+| ⌘ ⇧ H / ⌘ Z | 선택한 앱 제외／실행 취소 |
 | ⌘ , | 설정 열기 |
 | ⌘ R / ⌘ Q | 앱 새로 고침 / Keylight 종료 |
 

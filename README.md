@@ -29,7 +29,7 @@ open dist/Keylight.app
 |---|---|
 | ⌘ Space | Open Keylight |
 | ↑ ↓ / Return | Select / open a result |
-| ⌘ M / ⌘ Z | Exclude selected app / undo |
+| ⌘ ⇧ H / ⌘ Z | Exclude selected app / undo |
 | ⌘ , | Open settings |
 | ⌘ R / ⌘ Q | Refresh apps / quit Keylight |
 

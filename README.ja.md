@@ -29,7 +29,7 @@ open dist/Keylight.app
 |---|---|
 | ⌘ Space | Keylight を開く |
 | ↑ ↓ / Return | 結果を選択／開く |
-| ⌘ M / ⌘ Z | 選択したアプリを除外／取り消す |
+| ⌘ ⇧ H / ⌘ Z | 選択したアプリを除外／取り消す |
 | ⌘ , | 設定を開く |
 | ⌘ R / ⌘ Q | アプリを更新／Keylight を終了 |
 

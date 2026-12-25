@@ -15,15 +15,15 @@ cp .build/release/Keylight "$app/Contents/MacOS/Keylight"
 cp "$WEBP_PREFIX/COPYING" "$app/Contents/Resources/WebP-LICENSE.txt"
 cp -R Resources/. "$app/Contents/Resources/"
 cp scripts/toggle-dark-mode.sh "$app/Contents/Resources/"
-iconset=$(mktemp -d "${TMPDIR:-/tmp}/Keylight.XXXXXX")
-trap 'rm -rf "$iconset"' EXIT
-mkdir "$iconset/Keylight.iconset"
-for size in 16 32 128 256 512; do
-    sips -z "$size" "$size" Assets/Keylight.png --out "$iconset/Keylight.iconset/icon_${size}x${size}.png" >/dev/null
-    double=$((size * 2))
-    sips -z "$double" "$double" Assets/Keylight.png --out "$iconset/Keylight.iconset/icon_${size}x${size}@2x.png" >/dev/null
-done
-iconutil -c icns "$iconset/Keylight.iconset" -o "$app/Contents/Resources/Keylight.icns"
+iconwork=$(mktemp -d "${TMPDIR:-/tmp}/Keylight-icon.XXXXXX")
+trap 'rm -rf "$iconwork"' EXIT
+xcrun actool \
+    --compile "$app/Contents/Resources" \
+    --platform macosx \
+    --minimum-deployment-target 26.0 \
+    --app-icon Keylight \
+    --output-partial-info-plist "$iconwork/icon-info.plist" \
+    "$PWD/Assets/Keylight.icon" >/dev/null
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -33,9 +33,10 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>Keylight</string>
 <key>CFBundleIdentifier</key><string>com.alex.Keylight</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.2.29</string>
-<key>CFBundleVersion</key><string>38</string>
+<key>CFBundleShortVersionString</key><string>0.2.32</string>
+<key>CFBundleVersion</key><string>41</string>
 <key>CFBundleIconFile</key><string>Keylight</string>
+<key>CFBundleIconName</key><string>Keylight</string>
 <key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>LSMinimumSystemVersion</key><string>26.0</string>
 <key>LSUIElement</key><true/>
